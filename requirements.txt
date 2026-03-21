@@ -1,0 +1,6 @@
+fastapi==0.115.2
+uvicorn[standard]==0.32.0
+httpx==0.27.2
+cloudscraper==1.2.71
+orjson==3.10.7
+fake-useragent==1.5.1
