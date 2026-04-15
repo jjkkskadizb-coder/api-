@@ -5,7 +5,9 @@ import re
 import random
 import argparse
 from urllib.parse import urlparse
-from flask import Flask, request, jsonify
+from fastapi import FastAPI, Query
+from fastapi.responses import JSONResponse
+import uvicorn
 import os
 import time
 
@@ -1011,53 +1013,50 @@ def parse_cc_string(cc_string):
 async def process_card_async(cc, mes, ano, cvv, site_url, variant_id=None, proxy_str=None):
     return await process_card(cc, mes, ano, cvv, site_url, variant_id, proxy_str)
 
-app = Flask(__name__)
+app = FastAPI()
 
-@app.route('/shopify', methods=['GET'])
-def shopify_checker():
+@app.get('/shopify')
+async def shopify_checker(
+    site: str = Query(None),
+    cc: str = Query(None, alias='cc'),
+    proxy: str = Query(None),
+    variant: str = Query(None)
+):
+    cc_string = cc
+    proxy_str = proxy
+    variant_id = variant
+
     try:
-        site = request.args.get('site')
-        cc_string = request.args.get('cc')
-        proxy_str = request.args.get('proxy')
-        
         if not site:
-            return jsonify({
+            return JSONResponse(status_code=400, content={
                 "error": "Missing 'site' parameter",
                 "status": False
-            }), 400
-        
+            })
+
         if not cc_string:
-            return jsonify({
+            return JSONResponse(status_code=400, content={
                 "error": "Missing 'cc' parameter in format CC|MM|YYYY|CVV",
                 "status": False
-            }), 400
-        
+            })
+
         try:
             cc_parts = parse_cc_string(cc_string)
-            cc = cc_parts['cc']
+            cc_num = cc_parts['cc']
             mes = cc_parts['mes']
             ano = cc_parts['ano']
             cvv = cc_parts['cvv']
         except ValueError as e:
-            return jsonify({
+            return JSONResponse(status_code=400, content={
                 "error": str(e),
                 "status": False
-            }), 400
-        
-        variant_id = request.args.get('variant')
-        
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        
-        try:
-            success, message, gateway, price, currency = loop.run_until_complete(
-                process_card_async(cc, mes, ano, cvv, site, variant_id, proxy_str)
-            )
-        finally:
-            loop.close()
-        
+            })
+
+        success, message, gateway, price, currency = await process_card_async(
+            cc_num, mes, ano, cvv, site, variant_id, proxy_str
+        )
+
         clean_response = extract_clean_response(message)
-        
+
         response_data = {
             "Gateway": gateway,
             "Price": float(price) if price.replace('.', '', 1).isdigit() else 0.0,
@@ -1065,18 +1064,18 @@ def shopify_checker():
             "Status": success,
             "cc": cc_string
         }
-        
-        return jsonify(response_data)
-        
+
+        return JSONResponse(content=response_data)
+
     except Exception as e:
-        return jsonify({
+        return JSONResponse(status_code=500, content={
             "error": str(e),
             "status": False,
             "Gateway": "UNKNOWN",
             "Price": 0.0,
             "Response": f"ERROR: {str(e)}",
-            "cc": request.args.get('cc', '')
-        }), 500
+            "cc": cc_string or ''
+        })
 
 if __name__ == "__main__":
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    uvicorn.run(app, host='0.0.0.0', port=8000)
